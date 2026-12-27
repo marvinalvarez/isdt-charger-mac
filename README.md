@@ -8,12 +8,16 @@ It is **read-only**: it never sends a charge setting, so it can't restart a slot
 
 ## What it does
 
-- Shows all 8 slots: phase, percent, voltage, current, mAh and time. Click a slot for chemistry, resistance, errors and the stored program.
+- Shows all 8 slots: phase, percent, voltage, current, mAh and time. Click a slot for chemistry, resistance, errors, the stored program and graphs of the charge so far.
+- Graphs voltage, current and mAh added, and keeps a history of past charges.
+- Warns about a possibly weak cell: much higher internal resistance than the other cells in the charger. It is a rough hint, and a dirty contact reads high too.
 - Notifies you when a slot is fully charged, when all cells are done, and when a slot has an error.
 - Lists the ISDT devices in range in a sidebar you can hide, each with a Connect button. Hover a device to see its details.
 - Keeps watching when the window is closed. The Mac must be awake and near the charger.
 
 It connects to one charger at a time, and a charger accepts one app at a time, so disconnect the phone app first.
+
+The history only covers what the app saw: nothing is recorded while it is closed or the Mac is asleep.
 
 ## Tested on
 
@@ -30,7 +34,7 @@ Needs macOS 15 or later and Xcode (built with Xcode 27).
 
 The app is signed ad hoc, not notarised, so build it on the Mac you will use it on. Allow Bluetooth and notifications when macOS asks.
 
-The last reading and a short connection log are kept in `~/Library/Application Support/ISDT Charger/`.
+The charge history, the last reading and a short connection log are kept in `~/Library/Application Support/ISDT Charger/`.
 
 ## Other projects
 

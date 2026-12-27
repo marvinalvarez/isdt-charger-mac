@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 struct ContentView: View {
     @ObservedObject var charger: Charger
     @AppStorage("showDevices") private var showDevices = true
+    @AppStorage("page") private var page = "charger"
 
     private var stale: Bool { charger.link != .connected }
 
@@ -46,9 +47,29 @@ struct ContentView: View {
             set: { showDevices = $0 != .detailOnly })) {
             sidebar.navigationSplitViewColumnWidth(min: 230, ideal: 250, max: 320)
         } detail: {
-            readings
+            Group {
+                if page == "history" {
+                    HistoryView(records: charger.history.records, remove: charger.removeRecord)
+                        .padding(20)
+                        .frame(minWidth: 680, minHeight: 560)
+                } else {
+                    readings
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("View", selection: $page) {
+                        Text("Charger").tag("charger")
+                        Text("History").tag("history")
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
         }
         .task { charger.checkNotifications() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            charger.saveHistory()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             charger.checkNotifications()
         }
@@ -83,7 +104,10 @@ struct ContentView: View {
             } else {
                 summary
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-                    ForEach(charger.slots) { SlotCard(slot: $0) }
+                    let weak = weakSlots(charger.slots)
+                    ForEach(charger.slots) { slot in
+                        SlotCard(slot: slot, weak: weak.contains(slot.slot), record: record(for: slot))
+                    }
                 }
                 .opacity(stale ? 0.45 : 1)
                 Spacer(minLength: 0)
@@ -120,6 +144,12 @@ struct ContentView: View {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
             }
         }
+    }
+
+    /// The record of the cell that is in the slot now.
+    private func record(for slot: Slot) -> ChargeRecord? {
+        guard !slot.isEmpty, let id = charger.selectedID else { return nil }
+        return charger.history.records.last { $0.device == id && $0.slot == slot.slot && !$0.closed }
     }
 
     private var summary: some View {
@@ -268,6 +298,8 @@ struct Fact: View {
 
 struct SlotCard: View {
     let slot: Slot
+    var weak = false
+    var record: ChargeRecord?
     @State private var showDetail = false
 
     private var level: Double { slot.isEmpty ? 0 : Double(max(0, min(100, slot.percent))) / 100 }
@@ -300,16 +332,28 @@ struct SlotCard: View {
                 Text(phase).font(.caption.weight(.medium))
                 Text(slot.isEmpty ? " " : String(format: "%.3f V · %.2f A", Double(slot.mv) / 1000, Double(slot.ma) / 1000))
                 Text(slot.isEmpty ? " " : "\(slot.mah) mAh · \(clock)").foregroundStyle(.secondary)
+                Label("High resistance", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .opacity(weak ? 1 : 0) // always takes its line, so the cards stay level
+                    .accessibilityHidden(!weak)
             }
             .font(.caption)
             .monospacedDigit()
             .padding(10)
             .frame(maxWidth: .infinity)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(weak ? Color.orange : .clear, lineWidth: 1.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $showDetail) { detail }
+        .popover(isPresented: $showDetail) {
+            HStack(alignment: .top, spacing: 0) {
+                detail
+                if let record {
+                    ChargeGraphs(record: record).frame(width: 320).padding(16)
+                }
+            }
+        }
     }
 
     private var battery: some View {
@@ -331,9 +375,7 @@ struct SlotCard: View {
         }
     }
 
-    private var clock: String {
-        String(format: "%d:%02d:%02d", slot.seconds / 3600, slot.seconds % 3600 / 60, slot.seconds % 60)
-    }
+    private var clock: String { clockText(slot.seconds) }
 
     private var detail: some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
@@ -346,6 +388,11 @@ struct SlotCard: View {
             row("Chemistry", slot.type)
             row("Resistance", slot.irMOhm.map { String(format: "%.0f mΩ", $0) } ?? "—")
             row("Error", slot.error == 0 ? "None" : "\(slot.error)")
+            if weak {
+                Label("Weak cell? Check the contacts first.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .gridCellColumns(2)
+            }
             if let p = slot.program {
                 Divider()
                 row("Program", "\(p.task.capitalized), \(p.chemistry)")

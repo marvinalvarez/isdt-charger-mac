@@ -8,7 +8,7 @@ mkdir -p "$OUT/tmp" "$OUT/module-cache"
 export TMPDIR="$OUT/tmp"
 FLAGS=(-swift-version 5 -module-cache-path "$OUT/module-cache" -target "$(uname -m)-apple-macosx15.0")
 
-swiftc "${FLAGS[@]}" "$ROOT/Sources/Protocol.swift" "$ROOT/Tests/main.swift" -o "$OUT/tests"
+swiftc "${FLAGS[@]}" "$ROOT/Sources/Protocol.swift" "$ROOT/Sources/Records.swift" "$ROOT/Tests/main.swift" -o "$OUT/tests"
 "$OUT/tests"
 
 rm -rf "$APP"

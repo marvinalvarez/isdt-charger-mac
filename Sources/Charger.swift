@@ -45,12 +45,15 @@ final class Charger: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
     @Published private(set) var devices: [Device] = []
     @Published private(set) var selectedID: UUID?
     @Published private(set) var notificationsBlocked = false
+    @Published private(set) var history = History()
 
     private var central: CBCentralManager!
     private var found: [UUID: CBPeripheral] = [:]
     private var chosenID: UUID?      // clicked in the sidebar
     private var dataID: UUID?        // the device the readings on screen came from
     private var announcer = Announcer()
+    private var historySaved = Date()
+    private var historyURL: URL { Self.folder.appendingPathComponent("history.json") }
     private var testSent = false
     private var searchStart = Date()
     private static let lastKey = "lastDevice"
@@ -74,6 +77,15 @@ final class Charger: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
 
     override init() {
         super.init()
+        if let data = try? Data(contentsOf: historyURL) {
+            if let saved = try? JSONDecoder().decode(History.self, from: data) {
+                history = saved
+            } else {
+                // Keep a file that can't be read, instead of writing over it.
+                try? FileManager.default.moveItem(at: historyURL, to: Self.folder
+                    .appendingPathComponent("history-unreadable-\(Int(Date().timeIntervalSince1970)).json"))
+            }
+        }
         central = CBCentralManager(delegate: self, queue: .main)
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.step() }
     }
@@ -319,12 +331,29 @@ final class Charger: NSObject, ObservableObject, CBCentralManagerDelegate, CBPer
         updated = lastReply
         link = .connected
 
+        if let id = selectedID {
+            let important = history.update(next, device: id, now: lastReply)
+            if important || lastReply.timeIntervalSince(historySaved) > 30 { saveHistory() }
+        }
+
         // The last reading, kept on disk. Waits for the other replies so it is complete.
         guard inputV != nil, !programs.isEmpty, firmware != nil else { return }
         let status = Status(updated: Status.timestamp(lastReply), hardware: hardware, firmware: firmware,
                             inputV: inputV, inputA: inputA, slots: next)
         let json = status.json()
         try? json.write(to: Self.folder.appendingPathComponent("status.json"), options: .atomic)
+    }
+
+    // MARK: - History
+
+    func saveHistory() {
+        historySaved = Date()
+        try? JSONEncoder().encode(history).write(to: historyURL, options: .atomic)
+    }
+
+    func removeRecord(_ id: ChargeRecord.ID) {
+        history.records.removeAll { $0.id == id }
+        saveHistory()
     }
 
     // MARK: - Notifications
